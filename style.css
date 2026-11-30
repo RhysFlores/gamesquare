@@ -1,0 +1,29 @@
+@font-face { font-family: "GameCube"; src: url("assets/GameCube.ttf") format("truetype"); }
+@font-face { font-family: "Menu"; src: url("assets/Menu.TTF") format("truetype"); }
+html, body { margin: 0; height: 100%; background: #000; overflow: hidden; cursor: none; user-select: none; }
+canvas { display: block; transition: opacity .4s; }
+#overlay { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; mix-blend-mode: screen; }
+.grid { position: fixed; inset: 0; display: grid; place-items: center; padding-bottom: 28vh; font: 12.3vh/1 Menu; color: #ff9a03; opacity: 0; transition: opacity .4s; pointer-events: none;
+  --cell: 4.33vh; --line: rgba(255, 255, 255, .24); --soft: rgba(255, 255, 255, .08);
+  background: radial-gradient(ellipse 60% 70% at center, transparent 15%, rgba(0, 0, 0, .7) 65%, #000 100%),
+    linear-gradient(90deg, transparent calc(50% - 2.5px), var(--soft) calc(50% - 1.5px), var(--line) 50%, var(--soft) calc(50% + 1.5px), transparent calc(50% + 2.5px)),
+    linear-gradient(transparent calc(50% - 2.5px), var(--soft) calc(50% - 1.5px), var(--line) 50%, var(--soft) calc(50% + 1.5px), transparent calc(50% + 2.5px)) #000;
+  background-size: auto, var(--cell) var(--cell), var(--cell) var(--cell); background-position: center; }
+.small { font: 3.6vh/1 Arial, Helvetica, sans-serif; color: #cf7c02; text-align: center; }
+#row { position: relative; display: flex; align-items: baseline; white-space: nowrap; }
+#title { position: absolute; left: 0; right: 0; bottom: 100%; margin-bottom: .2vh; }
+.arrow { width: .427em; height: .748em; margin-bottom: .052em; fill: currentColor; }
+.arrow:first-of-type { margin-right: .107em; }
+.arrow:last-child { margin-left: .131em; }
+body.menu canvas { opacity: 0; }
+body.menu #menu { opacity: 1; transition-delay: .4s; }
+#emu iframe { position: fixed; inset: 0; width: 100%; height: 100%; border: 0; z-index: 10; }
+#loading { z-index: 11; transition: opacity .3s; }
+#loading.on { opacity: 1; }
+#loading > div { display: flex; flex-direction: column; align-items: center; gap: 2.2vh; }
+#bar { display: flex; gap: .013em; font-size: .9em; margin-top: -2.6vh; }
+#bar i { width: .094em; height: .094em; background: #3a2400; }
+#bar i.lit { background: #ff9a03; }
+#info { font-size: 2.6vh; opacity: .8; }
+#toast { position: fixed; top: 4vh; left: 0; right: 0; z-index: 12; font: 6vh/1 Menu; color: #ff9a03; text-align: center; text-shadow: 0 0 1vh #000; opacity: 0; transition: opacity .25s; pointer-events: none; }
+#toast.on { opacity: 1; }

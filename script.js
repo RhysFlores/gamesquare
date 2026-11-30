@@ -1,0 +1,274 @@
+const word = 'GAMESQUARE', delay = 500, hold = 6.6, drop = 0.35, beat = 0.2595, rollStart = 0.4505, slam = 4.3, chime = 4.38, reveal = 4.65, core = 1.5;
+const vec = (x, y, z) => new THREE.Vector3(x, y, z), up = vec(0, 1, 0), lerp = THREE.MathUtils.lerp, rad = THREE.MathUtils.degToRad;
+const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v)), span = (t, a, b) => clamp((t - a) / (b - a));
+const easeOut = f => 1 - (1 - f) ** 3, easeInOut = f => (1 - Math.cos(Math.PI * f)) / 2, bump = f => Math.sin(Math.PI * f);
+const key = (t, k) => { for (let i = 1; i < k.length; i++) if (t <= k[i][0]) return lerp(k[i - 1][1], k[i][1], span(t, k[i - 1][0], k[i][0])); return k[k.length - 1][1]; };
+
+const path = [[2, -2], [1, -2], [0, -2], [-1, -2], [-2, -2], [-2, -1], [-2, 0], [-2, 1], [-2, 2], [-1, 2], [0, 2], [1, 2], [2, 2], [2, 1]].map(([x, z]) => vec(x, 0, z));
+const last = path.length - 1, rest = i => path[i].clone().add(up), rollEnd = rollStart + last * beat, spin = vec(1, 0, 1).normalize();
+const landTime = i => (i ? rollStart + i * beat : drop);
+
+const renderer = new THREE.WebGLRenderer({ antialias: true }), scene = new THREE.Scene(), camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 100);
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+document.body.prepend(renderer.domElement);
+const add = (geometry, material, order = 1) => { const m = new THREE.Mesh(geometry, material); m.renderOrder = order; scene.add(m); return m; };
+const flat = (shape, y) => new THREE.ShapeGeometry(shape, 8).rotateX(-Math.PI / 2).translate(0, y, 0);
+const shader = (uniforms, frag) => new THREE.ShaderMaterial({ uniforms,
+  vertexShader: 'varying vec3 w, n; void main() { w = (modelMatrix * vec4(position, 1.)).xyz; n = normalize(normalMatrix * normal); gl_Position = projectionMatrix * viewMatrix * vec4(w, 1.); }',
+  fragmentShader: 'varying vec3 w, n; ' + frag });
+
+const logoMaterial = (base, grid) => shader({ metal: { value: 0 }, gaps: { value: 1 }, grid: { value: grid }, base: { value: new THREE.Color(base) } }, `uniform float metal, gaps, grid; uniform vec3 base; void main() {
+  float h = clamp((w.x + w.z) / 9. + .5, 0., 1.), d = min(.5 - abs(fract(w.x - .5) - .5), .5 - abs(fract(w.z - .5) - .5));
+  vec3 c = mix(base, mix(mix(vec3(.98, .97, 1.), vec3(.77, .75, .93), smoothstep(0., .45, h)), vec3(.59, .54, .82), smoothstep(.45, 1., h)), metal);
+  gl_FragColor = vec4(mix(c, vec3(.016, .008, .08), (1. - smoothstep(.022, .045, d)) * gaps * grid), 1.); }`);
+const cubeMaterial = shader({}, `void main() { vec3 k = normalize(n);
+  float e = smoothstep(-.75, .95, dot(k, normalize(vec3(-.3, .9, .35)))) + .1 * sin(k.x * 6. + 1.1) * sin(k.y * 5. - .4) + .06 * sin((k.x - k.y) * 11.);
+  gl_FragColor = vec4(clamp(mix(vec3(.12, .08, .24), vec3(.37, .31, .75), clamp(e, 0., 1.)) * 2., 0., 1.), 1.); }`);
+
+const radius = 0.12, edge = 0.5 - radius, tileShape = new THREE.Shape().moveTo(-edge, -0.5).lineTo(edge, -0.5).quadraticCurveTo(0.5, -0.5, 0.5, -edge).lineTo(0.5, edge)
+  .quadraticCurveTo(0.5, 0.5, edge, 0.5).lineTo(-edge, 0.5).quadraticCurveTo(-0.5, 0.5, -0.5, edge).lineTo(-0.5, -edge).quadraticCurveTo(-0.5, -0.5, -edge, -0.5);
+const tileMaterial = new THREE.MeshBasicMaterial({ color: 0x6856c4 }), tiles = path.map(() => add(flat(tileShape, 0), tileMaterial));
+const ringPoints = [[-2.5, -2.5], [2.5, -2.5], [2.5, -1.5], [-1.5, -1.5], [-1.5, 1.5], [1.5, 1.5], [1.5, 0.5], [2.5, 0.5], [2.5, 2.5], [-2.5, 2.5]];
+const ring = add(flat(new THREE.Shape(ringPoints.map(([x, z]) => new THREE.Vector2(x, -z))), 0.5), logoMaterial(0x6856c4, 1));
+const middle = add(new THREE.PlaneGeometry(core, core).rotateX(-Math.PI / 2).translate(0, 0.5, 0), logoMaterial(0xbca6ff, 0));
+
+const cubeGeometry = new THREE.BoxGeometry(1, 1, 1, 24, 24, 24), pos = cubeGeometry.attributes.position, nor = cubeGeometry.attributes.normal, v = vec(), c = vec();
+for (let i = 0; i < pos.count; i++) {
+  c.copy(v.fromBufferAttribute(pos, i)).clampScalar(-0.39, 0.39);
+  v.sub(c).normalize();
+  nor.setXYZ(i, v.x, v.y, v.z);
+  c.addScaledVector(v, 0.11);
+  pos.setXYZ(i, c.x, c.y, c.z);
+}
+const cube = add(cubeGeometry, cubeMaterial, 5);
+
+function pose(t) {
+  const u = (t - rollStart) / beat;
+  cube.scale.setScalar(1);
+  cube.quaternion.identity();
+  if (t < drop) {
+    const f = Math.max(0, t) / drop;
+    cube.position.copy(rest(0)).addScaledVector(up, 8 * (1 - f * f));
+    cube.rotateOnWorldAxis(up, (1 - f) * 2.4);
+  } else if (u < 0) cube.position.copy(rest(0)).addScaledVector(up, 0.22 * bump(span(t, drop, rollStart)));
+  else if (t < rollEnd) {
+    const k = Math.min(last - 1, Math.floor(u)), p = u - k, dir = path[k + 1].clone().sub(path[k]);
+    const pivot = path[k].clone().addScaledVector(dir, 0.5).addScaledVector(up, 0.5);
+    cube.quaternion.setFromAxisAngle(vec().crossVectors(up, dir), (Math.PI / 2) * (p + 0.3 * Math.sin(2 * Math.PI * p) / (2 * Math.PI)));
+    cube.position.copy(rest(k).sub(pivot).applyQuaternion(cube.quaternion).add(pivot));
+  } else if (t < slam) {
+    const f = span(t, rollEnd, slam), e = easeInOut(f), size = lerp(1, core, e);
+    cube.scale.setScalar(size);
+    cube.position.copy(path[last]).multiplyScalar(1 - e).setY(0.5 + size / 2 + 1.8 * bump(f));
+    cube.quaternion.setFromAxisAngle(spin, Math.PI * e);
+  } else {
+    cube.scale.set(core, core * (1 - 0.98 * easeInOut(span(t, slam, chime))), core);
+    cube.position.set(0, 0.5 + cube.scale.y / 2, 0);
+  }
+}
+
+function update(t) {
+  pose(t);
+  cube.visible = t < chime;
+  middle.visible = !cube.visible;
+  ring.visible = t >= reveal;
+  tiles.forEach((m, i) => {
+    const age = t - landTime(i);
+    m.visible = age >= 0 && t < reveal;
+    m.scale.setScalar(0.92 * lerp(0.6, 1, easeOut(clamp(age / 0.12))));
+    m.position.copy(path[i]).setY(0.501);
+  });
+  const fuse = easeInOut(span(t, reveal, reveal + 0.2));
+  for (const { uniforms } of [ring.material, middle.material]) uniforms.metal.value = fuse, uniforms.gaps.value = 1 - fuse;
+  const turn = easeInOut(span(t, slam, chime + 0.15)), az = lerp(rad(45), 0, turn), el = lerp(Math.atan(Math.SQRT1_2), rad(89.9), turn);
+  const size = lerp(4.5, 4.4, turn), half = size * innerHeight / Math.min(innerHeight, innerWidth * 0.75), shift = lerp(-0.5, 0.26 * size, turn), wide = half * innerWidth / innerHeight;
+  camera.position.set(30 * Math.cos(el) * Math.sin(az), 30 * Math.sin(el), 30 * Math.cos(el) * Math.cos(az));
+  camera.lookAt(0, 0, 0);
+  Object.assign(camera, { top: half - shift, bottom: -half - shift, right: wide, left: -wide }).updateProjectionMatrix();
+}
+
+const overlay = document.getElementById('overlay'), g = overlay.getContext('2d');
+function lettering(t) {
+  const s = t - slam, scale = Math.min(overlay.width / 1440, overlay.height / 1080), at = [];
+  g.setTransform(1, 0, 0, 1, 0, 0);
+  g.clearRect(0, 0, overlay.width, overlay.height);
+  if (s < 0) return;
+  g.setTransform(scale, 0, 0, scale, (overlay.width - 1440 * scale) / 2, (overlay.height - 1080 * scale) / 2);
+  const alpha = key(s, [[0, 0], [0.033, 0.18], [0.1, 0.55], [0.2, 1]]), echo = 1 - span(s, 0.17, 0.55);
+  const dy = key(s, [[0, -150], [0.033, -108], [0.067, -75], [0.1, -48], [0.133, -33], [0.167, -15], [0.2, -6], [0.27, 12], [0.37, 15], [0.5, 6], [0.6, 0], [0.7, -6], [0.83, -6], [0.97, 0]]);
+  g.fillStyle = '#fff';
+  g.font = '100px GameCube, "Arial Black", sans-serif';
+  g.font = `${7600 / g.measureText('E').actualBoundingBoxAscent}px GameCube, "Arial Black", sans-serif`;
+  let x = 0;
+  [...word].forEach((ch, i) => { at.push(x); x += g.measureText(ch).width + 6 + (ch === 'Q' && word[i + 1] === 'U' ? 16 : 0); });
+  const natural = x - 6, width = Math.min(natural, 820);
+  g.translate(720 - width / 2, 926 + dy);
+  g.scale(width / natural, 1);
+  for (const [off, a] of [[0, 1], [-16, 0.34 * echo], [-32, 0.17 * echo]]) { g.globalAlpha = alpha * a; [...word].forEach((ch, i) => g.fillText(ch, at[i], off)); }
+}
+
+let now = 0, started = false;
+const draw = () => { update(now); renderer.render(scene, camera); lettering(now); };
+const resize = () => { const r = Math.min(devicePixelRatio, 2); renderer.setSize(innerWidth, innerHeight); overlay.width = Math.round(innerWidth * r); overlay.height = Math.round(innerHeight * r); draw(); };
+addEventListener('resize', resize);
+document.fonts.load('80px GameCube').then(draw, () => {});
+resize();
+
+const systems = [['MAME', 'mame'], ['NES', 'nes', '.nes'], ['SNES', 'snes', '.sfc,.smc'], ['N64', 'n64', '.n64,.z64,.v64'], ['GAMECUBE'], ['GAMEBOY', 'gb', '.gb,.gbc'],
+  ['GAMEBOY ADVANCE', 'gba', '.gba'], ['GENESIS', 'segaMD', '.md,.gen,.smd,.bin'], ['DREAMCAST']], menuAt = 9.24, ejsData = 'https://cdn.emulatorjs.org/4.2.3/data/';
+const biosNames = /^(neogeo|pgm|cpzn1|cpzn2|decocass|skns|stvbios|konamigx|playch10|megaplay|nmk004)\.(zip|7z)$/i, $ = id => document.getElementById(id);
+const row = $('row'), label = $('label'), title = $('title'), romInput = $('rom'), emu = $('emu'), arrows = [...document.querySelectorAll('.arrow')];
+let pick = 0, menuOn = false, items = systems.map(s => s[0]), level = null, systemPick = 0, uploadCore, noteTimer;
+arrows.forEach((a, side) => a.innerHTML = [1, 2, 3, 4, 3, 2, 1].map((w, y) => [...Array(w)].map((_, i) => `<rect x="${(side ? i : 3 - i) + 0.03}" y="${y + 0.03}" width=".94" height=".94"/>`).join('')).join(''));
+const heading = () => (level ? level.heading : 'Emulators');
+const open = sub => { if (!level) systemPick = pick; level = sub; setList(sub.labels); };
+const back = () => { level = null; setList(systems.map(s => s[0]), systemPick); };
+const note = text => { title.textContent = text; clearTimeout(noteTimer); noteTimer = setTimeout(() => title.textContent = heading(), 2500); };
+const setList = (list, at = 0) => { items = list; pick = at; title.textContent = heading(); show(0); };
+function show(dir) {
+  label.textContent = items[pick];
+  row.style.fontSize = '';
+  row.style.fontSize = Math.min(1, innerWidth * 0.9 / row.offsetWidth) + 'em';
+  if (!dir) return;
+  label.animate([{ transform: `translateX(${dir * 0.3}em)`, opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 160, easing: 'ease-out' });
+  arrows[dir > 0 ? 1 : 0].animate([{ transform: `translateX(${dir * 0.107}em)` }, { transform: 'none' }], { duration: 160, easing: 'ease-out' });
+}
+addEventListener('keydown', e => {
+  if (!menuOn || emu.firstChild) return;
+  const dir = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
+  if (dir) { pick = (pick + dir + items.length) % items.length; show(dir); }
+  else if (e.key === 'Enter') level ? level.enter(pick) : choose();
+  else if (e.key === 'Escape' && level) back();
+  else return;
+  e.preventDefault();
+});
+function choose() {
+  const [name, core, accept] = systems[pick];
+  if (!core) return note(`No ${name} emulator yet`);
+  uploadCore = core;
+  romInput.accept = core === 'mame' ? '' : accept + ',.zip,.7z';
+  romInput.value = '';
+  romInput.click();
+}
+romInput.addEventListener('change', () => load([...romInput.files].map(file => ({ file, folder: '' }))));
+addEventListener('dragover', e => e.preventDefault());
+addEventListener('drop', async e => {
+  e.preventDefault();
+  const core = systems[level ? systemPick : pick][1];
+  if (!menuOn || emu.firstChild || !core) return;
+  const walk = async (entry, folder) => entry.isFile ? [{ file: await new Promise(r => entry.file(r)), folder }]
+    : (await new Promise(r => entry.createReader().readEntries(r))).reduce(async (all, child) => [...await all, ...await walk(child, entry.name)], []);
+  uploadCore = core;
+  load((await Promise.all([...e.dataTransfer.items].map(i => walk(i.webkitGetAsEntry(), '')))).flat());
+});
+async function load(picked) {
+  const core = uploadCore, files = picked.filter(p => !p.file.name.startsWith('.'));
+  if (!files.length) return;
+  if (core !== 'mame') return run({ core, game: files[0].file });
+  const sets = await mameSets(files), bios = sets.find(f => biosNames.test(f.name)), found = sets.filter(f => f !== bios);
+  if (!found.length) return note('No ROMs found');
+  const set = game => ({ core, game, bios, parent: found.find(f => f !== game) });
+  if (found.length === 1) return run(set(found[0]));
+  open({ heading: 'Choose a game', labels: found.map(f => f.name.replace(/\.(zip|7z)$/i, '').toUpperCase()), enter: i => run(set(found[i])) });
+}
+const guessName = names => { let p = names[0]; for (const n of names) while (!n.startsWith(p)) p = p.slice(0, -1); return (p.match(/^[a-z0-9]{2,}/i) || ['game'])[0].toLowerCase(); };
+async function mameSets(files) {
+  const loose = new Map(), out = [];
+  for (const { file, folder } of files) {
+    if (/\.(zip|7z)$/i.test(file.name)) { out.push(file); continue; }
+    loose.set(folder, [...(loose.get(folder) || []), file]);
+  }
+  for (const [folder, parts] of loose) out.push(new File([await storedZip(parts)], (folder || guessName(parts.map(f => f.name))) + '.zip'));
+  return out;
+}
+const crcTable = [...Array(256)].map((_, n) => { for (let k = 0; k < 8; k++) n = n & 1 ? 0xedb88320 ^ (n >>> 1) : n >>> 1; return n >>> 0; });
+const crc32 = data => { let c = -1; for (const b of data) c = crcTable[(c ^ b) & 255] ^ (c >>> 8); return (c ^ -1) >>> 0; };
+async function storedZip(files) {
+  const parts = [], central = [], header = (size, sig) => { const v = new DataView(new ArrayBuffer(size)); v.setUint32(0, sig, true); return v; };
+  let offset = 0;
+  for (const f of files) {
+    const data = new Uint8Array(await f.arrayBuffer()), name = new TextEncoder().encode(f.name), crc = crc32(data), local = header(30, 0x04034b50), entry = header(46, 0x02014b50);
+    [[local, 4, 14], [entry, 6, 16]].forEach(([v, at, crcAt]) => { v.setUint16(at, 20, true); v.setUint32(crcAt, crc, true); v.setUint32(crcAt + 4, data.length, true); v.setUint32(crcAt + 8, data.length, true); v.setUint16(crcAt + 12, name.length, true); });
+    entry.setUint16(4, 20, true);
+    entry.setUint32(42, offset, true);
+    parts.push(local, name, data);
+    central.push(entry, name);
+    offset += 30 + name.length + data.length;
+  }
+  const end = header(22, 0x06054b50), size = central.reduce((s, p) => s + p.byteLength, 0);
+  end.setUint16(8, files.length, true);
+  end.setUint16(10, files.length, true);
+  end.setUint32(12, size, true);
+  end.setUint32(16, offset, true);
+  return new Blob([...parts, ...central, end]);
+}
+const emuPage = `<!doctype html><style>html,body{margin:0;height:100%;background:#000;overflow:hidden}#game{width:100%;height:100%}</style><div id="game"></div><script>
+addEventListener('keydown', e => { const msg = { Escape: 'gamesquare-exit', c: 'gamesquare-crt', C: 'gamesquare-crt' }[e.key]; if (msg && !e.repeat) parent.postMessage(msg, '*'); }, true);
+addEventListener('message', ({ data }) => {
+  Object.assign(window, { EJS_player: '#game', EJS_core: data.core, EJS_gameUrl: data.game, EJS_gameName: data.game.name.replace(/\\.[^.]+$/, ''), EJS_pathtodata: '${ejsData}',
+    EJS_startOnLoaded: true, EJS_disableDatabases: true, EJS_color: '#ff9a03', EJS_backgroundColor: '#000', EJS_onGameStart: () => parent.postMessage({ gs: 'start' }, '*') },
+    data.parent ? { EJS_gameParentUrl: data.parent } : {}, data.bios ? { EJS_biosUrl: data.bios } : {});
+  document.body.append(Object.assign(document.createElement('script'), { src: '${ejsData}loader.js' }));
+  const watch = setInterval(() => {
+    const E = window.EJS_emulator;
+    if (!E) return;
+    if (E.started) { parent.postMessage({ gs: 'start' }, '*'); return clearInterval(watch); }
+    if (E.textElem) parent.postMessage({ gs: 'text', text: E.textElem.innerText, failed: !!E.failedToStart }, '*');
+    if (E.failedToStart) clearInterval(watch);
+  }, 150);
+}, { once: true });
+</script>`;
+const loading = $('loading'), bar = $('bar'), info = $('info'), loadWord = $('loadWord'), loadName = $('loadName');
+bar.innerHTML = '<i></i>'.repeat(12);
+const setBar = pct => [...bar.children].forEach((c, i) => c.classList.toggle('lit', i < Math.round(pct * 0.12)));
+let current, crt = false, toastTimer;
+const fallback = { mame: 'arcade', n64: 'parallel_n64' };
+try { crt = localStorage.getItem('gamesquare-crt') === '1'; } catch {}
+const shade = () => { try { emu.firstChild.contentWindow.EJS_emulator.changeSettingOption('shader', crt ? 'crt-geom.glslp' : 'disabled'); } catch {} };
+function toggleCrt() {
+  crt = !crt;
+  try { localStorage.setItem('gamesquare-crt', crt ? '1' : '0'); } catch {}
+  shade();
+  $('toast').textContent = crt ? 'CRT ON' : 'CRT OFF';
+  $('toast').classList.add('on');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => $('toast').classList.remove('on'), 1200);
+}
+let startedAt = 0;
+function run(game) {
+  current = game;
+  startedAt = performance.now();
+  loadName.textContent = game.game.name.replace(/\.[^.]+$/, '');
+  loadWord.textContent = 'LOADING';
+  info.textContent = '';
+  setBar(0);
+  loading.classList.add('on');
+  const frame = Object.assign(document.createElement('iframe'), { allow: 'fullscreen; gamepad; autoplay', srcdoc: emuPage });
+  frame.onload = () => { frame.contentWindow.postMessage(game, '*'); frame.focus(); };
+  emu.replaceChildren(frame);
+}
+addEventListener('message', ({ data }) => {
+  if (data === 'gamesquare-exit') { emu.replaceChildren(); loading.classList.remove('on'); focus(); }
+  else if (data === 'gamesquare-crt' && !loading.classList.contains('on')) toggleCrt();
+  else if (data?.gs === 'start') { loading.classList.remove('on'); shade(); }
+  else if (data?.gs === 'text' && data.failed && fallback[current.core]) run({ ...current, core: fallback[current.core] });
+  else if (data?.gs === 'text' && data.failed) { loadWord.textContent = 'ERROR'; info.textContent = `${data.text} · press Esc`; }
+  else if (data?.gs === 'text') { info.textContent = `${data.text} · ${Math.round((performance.now() - startedAt) / 1000)}s`; const pct = data.text.match(/(\d+)%/); if (pct) setBar(+pct[1]); }
+});
+addEventListener('resize', () => show(0));
+document.fonts.load('80px Menu').then(() => show(0));
+
+const audio = new Audio('assets/Intro.mp3');
+function play() {
+  if (started) return;
+  started = true;
+  const startTime = performance.now();
+  (function tick() {
+    const elapsed = (performance.now() - startTime) / 1000;
+    if (now < hold) { now = Math.min(hold, Math.max(now, audio.currentTime || elapsed)); draw(); }
+    if (elapsed < menuAt) return requestAnimationFrame(tick);
+    document.body.classList.add('menu');
+    menuOn = true;
+  })();
+}
+setTimeout(() => audio.play().then(play, () => ['pointerdown', 'keydown', 'touchstart'].forEach(e => addEventListener(e, () => audio.play().then(play), { once: true }))), delay);
