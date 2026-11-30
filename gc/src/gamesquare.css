@@ -1,0 +1,5 @@
+html.embedded, html.embedded body { background: #000; overflow: hidden; margin: 0; }
+html.embedded .topbar, html.embedded .workspace > :not(:has(#dropZone)), html.embedded .lcd-strip, html.embedded .crt-footer, html.embedded .screen-viewport > :not(canvas) { display: none !important; }
+html.embedded .crt-set { position: fixed; inset: 0; z-index: 5; display: flex; align-items: center; justify-content: center; width: 100vw; height: 100dvh; padding: 0; border-radius: 0; background: #000; }
+html.embedded .crt-bezel { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; padding: 0; border: 0; border-radius: 0; background: #000; box-shadow: none; }
+html.embedded .screen-viewport { width: min(100vw, calc(100dvh * var(--aspect-w) / var(--aspect-h))); height: auto; max-width: 100vw; max-height: 100dvh; border: 0; border-radius: 0; }

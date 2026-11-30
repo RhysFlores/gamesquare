@@ -6,9 +6,11 @@
   <title>Gamesquare</title>
   <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="style.css">
+  <script>if (!crossOriginIsolated && 'serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').then(() => { if (!sessionStorage.getItem('gsReload')) { sessionStorage.setItem('gsReload', '1'); location.reload(); } }, () => {});</script>
 </head>
 <body>
 <canvas id="overlay"></canvas>
+<div id="home"><div id="stage"><div id="cube"><div class="face front"><b class="top">Game Play</b><b class="right">Calendar</b><b class="bottom">Memory Card</b><b class="left">Options</b></div><div class="face back"></div><div class="face top"><b>Game Play</b></div><div class="face right"><b>Calendar</b></div><div class="face bottom"><b>Memory Card</b></div><div class="face left"><b>Options</b></div></div></div><div id="hint"><i></i>··· Menu Selection</div></div>
 <div id="menu" class="grid"><div id="row"><div id="title" class="small">Emulators</div><svg class="arrow" viewBox="0 0 4 7"></svg><span id="label"></span><svg class="arrow" viewBox="0 0 4 7"></svg></div></div>
 <input type="file" id="rom" multiple hidden>
 <div id="emu"></div>

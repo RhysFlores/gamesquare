@@ -114,11 +114,11 @@ addEventListener('resize', resize);
 document.fonts.load('80px GameCube').then(draw, () => {});
 resize();
 
-const systems = [['MAME', 'mame'], ['NES', 'nes', '.nes'], ['SNES', 'snes', '.sfc,.smc'], ['N64', 'n64', '.n64,.z64,.v64'], ['GAMECUBE'], ['GAMEBOY', 'gb', '.gb,.gbc'],
-  ['GAMEBOY ADVANCE', 'gba', '.gba'], ['GENESIS', 'segaMD', '.md,.gen,.smd,.bin'], ['DREAMCAST']], menuAt = 9.24, ejsData = 'https://cdn.emulatorjs.org/4.2.3/data/';
+const systems = [['MAME', 'mame'], ['NES', 'nes', '.nes'], ['SNES', 'snes', '.sfc,.smc'], ['N64', 'n64', '.n64,.z64,.v64'], ['GAMECUBE', 'gc', '.iso,.gcm,.rvz,.ciso,.gcz,.nkit.iso'], ['GAMEBOY', 'gb', '.gb,.gbc'],
+  ['GAMEBOY ADVANCE', 'gba', '.gba'], ['GENESIS', 'segaMD', '.md,.gen,.smd,.bin'], ['DREAMCAST'], ['SWITCH', , , 'Coming 2027']], menuAt = 9.24, ejsData = 'https://cdn.emulatorjs.org/4.2.3/data/';
 const biosNames = /^(neogeo|pgm|cpzn1|cpzn2|decocass|skns|stvbios|konamigx|playch10|megaplay|nmk004)\.(zip|7z)$/i, $ = id => document.getElementById(id);
 const row = $('row'), label = $('label'), title = $('title'), romInput = $('rom'), emu = $('emu'), arrows = [...document.querySelectorAll('.arrow')];
-let pick = 0, menuOn = false, items = systems.map(s => s[0]), level = null, systemPick = 0, uploadCore, noteTimer;
+let pick = 0, screen = '', face = -1, items = systems.map(s => s[0]), level = null, systemPick = 0, uploadCore, noteTimer;
 arrows.forEach((a, side) => a.innerHTML = [1, 2, 3, 4, 3, 2, 1].map((w, y) => [...Array(w)].map((_, i) => `<rect x="${(side ? i : 3 - i) + 0.03}" y="${y + 0.03}" width=".94" height=".94"/>`).join('')).join(''));
 const heading = () => (level ? level.heading : 'Emulators');
 const open = sub => { if (!level) systemPick = pick; level = sub; setList(sub.labels); };
@@ -133,18 +133,43 @@ function show(dir) {
   label.animate([{ transform: `translateX(${dir * 0.3}em)`, opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 160, easing: 'ease-out' });
   arrows[dir > 0 ? 1 : 0].animate([{ transform: `translateX(${dir * 0.107}em)` }, { transform: 'none' }], { duration: 160, easing: 'ease-out' });
 }
+const homeCube = $('cube'), faceNames = ['Game Play', 'Calendar', 'Memory Card', 'Options'], faceTurns = ['rotateX(-90deg)', 'rotateY(-90deg)', 'rotateX(90deg)', 'rotateY(90deg)'];
+function turn(dir) {
+  face = face < 0 || dir !== (face + 2) % 4 ? dir : -1;
+  homeCube.style.transform = face < 0 ? '' : faceTurns[face];
+}
+function enterFace() {
+  if (face < 0) return;
+  if (face) return toast(`${faceNames[face].toUpperCase()} COMING SOON`);
+  screen = '';
+  homeCube.animate([{ scale: 1, opacity: 1 }, { scale: 2.4, opacity: 0 }], { duration: 400, easing: 'ease-in' });
+  setTimeout(() => { document.body.classList.replace('cube', 'menu'); screen = 'menu'; }, 300);
+}
+function toCube() {
+  screen = '';
+  document.body.classList.replace('menu', 'cube');
+  setTimeout(() => screen = 'cube', 400);
+}
 addEventListener('keydown', e => {
-  if (!menuOn || emu.firstChild) return;
+  if (screen === 'cube') {
+    const dir = { ArrowUp: 0, ArrowRight: 1, ArrowDown: 2, ArrowLeft: 3 }[e.key];
+    if (dir !== undefined) turn(dir);
+    else if (e.key === 'Enter') enterFace();
+    else if (e.key === 'Escape' && face >= 0) turn((face + 2) % 4);
+    else return;
+    return e.preventDefault();
+  }
+  if (screen !== 'menu' || emu.firstChild) return;
   const dir = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
   if (dir) { pick = (pick + dir + items.length) % items.length; show(dir); }
   else if (e.key === 'Enter') level ? level.enter(pick) : choose();
-  else if (e.key === 'Escape' && level) back();
+  else if (e.key === 'Escape') level ? back() : toCube();
   else return;
   e.preventDefault();
 });
 function choose() {
-  const [name, core, accept] = systems[pick];
-  if (!core) return note(`No ${name} emulator yet`);
+  const [name, core, accept, soon] = systems[pick];
+  if (!core) return note(soon || `No ${name} emulator yet`);
   uploadCore = core;
   romInput.accept = core === 'mame' ? '' : accept + ',.zip,.7z';
   romInput.value = '';
@@ -155,7 +180,7 @@ addEventListener('dragover', e => e.preventDefault());
 addEventListener('drop', async e => {
   e.preventDefault();
   const core = systems[level ? systemPick : pick][1];
-  if (!menuOn || emu.firstChild || !core) return;
+  if (screen !== 'menu' || emu.firstChild || !core) return;
   const walk = async (entry, folder) => entry.isFile ? [{ file: await new Promise(r => entry.file(r)), folder }]
     : (await new Promise(r => entry.createReader().readEntries(r))).reduce(async (all, child) => [...await all, ...await walk(child, entry.name)], []);
   uploadCore = core;
@@ -164,6 +189,7 @@ addEventListener('drop', async e => {
 async function load(picked) {
   const core = uploadCore, files = picked.filter(p => !p.file.name.startsWith('.'));
   if (!files.length) return;
+  if (core === 'gc') return run({ core, game: files[0].file });
   if (core !== 'mame') return run({ core, game: files[0].file });
   const sets = await mameSets(files), bios = sets.find(f => biosNames.test(f.name)), found = sets.filter(f => f !== bios);
   if (!found.length) return note('No ROMs found');
@@ -222,6 +248,7 @@ const loading = $('loading'), bar = $('bar'), info = $('info'), loadWord = $('lo
 bar.innerHTML = '<i></i>'.repeat(12);
 const setBar = pct => [...bar.children].forEach((c, i) => c.classList.toggle('lit', i < Math.round(pct * 0.12)));
 let current, crt = false, toastTimer;
+function toast(text) { $('toast').textContent = text; $('toast').classList.add('on'); clearTimeout(toastTimer); toastTimer = setTimeout(() => $('toast').classList.remove('on'), 1200); }
 const fallback = { mame: 'arcade', n64: 'parallel_n64' };
 try { crt = localStorage.getItem('gamesquare-crt') === '1'; } catch {}
 const shade = () => { try { emu.firstChild.contentWindow.EJS_emulator.changeSettingOption('shader', crt ? 'crt-geom.glslp' : 'disabled'); } catch {} };
@@ -229,10 +256,7 @@ function toggleCrt() {
   crt = !crt;
   try { localStorage.setItem('gamesquare-crt', crt ? '1' : '0'); } catch {}
   shade();
-  $('toast').textContent = crt ? 'CRT ON' : 'CRT OFF';
-  $('toast').classList.add('on');
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => $('toast').classList.remove('on'), 1200);
+  toast(crt ? 'CRT ON' : 'CRT OFF');
 }
 let startedAt = 0;
 function run(game) {
@@ -243,13 +267,14 @@ function run(game) {
   info.textContent = '';
   setBar(0);
   loading.classList.add('on');
-  const frame = Object.assign(document.createElement('iframe'), { allow: 'fullscreen *; gamepad *; autoplay *', srcdoc: emuPage });
-  frame.onload = () => { frame.contentWindow.postMessage(game, '*'); frame.focus(); };
+  const frame = Object.assign(document.createElement('iframe'), { allow: 'fullscreen *; gamepad *; autoplay *; cross-origin-isolated *' }, game.core === 'gc' ? { src: 'gc/index.html' } : { srcdoc: emuPage });
+  frame.onload = () => { if (game.core !== 'gc') frame.contentWindow.postMessage(game, '*'); frame.focus(); };
   emu.replaceChildren(frame);
 }
 addEventListener('message', ({ data }) => {
   if (data === 'gamesquare-exit') { emu.replaceChildren(); loading.classList.remove('on'); focus(); }
   else if (data === 'gamesquare-crt' && !loading.classList.contains('on')) toggleCrt();
+  else if (data?.gs === 'ready' && current?.core === 'gc') { emu.firstChild.contentWindow.postMessage({ gsFile: current.game }, '*'); emu.firstChild.focus(); }
   else if (data?.gs === 'start') { loading.classList.remove('on'); shade(); }
   else if (data?.gs === 'text' && data.failed && fallback[current.core]) run({ ...current, core: fallback[current.core] });
   else if (data?.gs === 'text' && data.failed) { loadWord.textContent = 'ERROR'; info.textContent = `${data.text} · press Esc`; }
@@ -267,8 +292,8 @@ function play() {
     const elapsed = (performance.now() - startTime) / 1000;
     if (now < hold) { now = Math.min(hold, Math.max(now, audio.currentTime || elapsed)); draw(); }
     if (elapsed < menuAt) return requestAnimationFrame(tick);
-    document.body.classList.add('menu');
-    menuOn = true;
+    document.body.classList.add('cube');
+    screen = 'cube';
   })();
 }
 const begin = () => started || audio.play().then(play, () => {});
