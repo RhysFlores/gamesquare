@@ -114,7 +114,7 @@ addEventListener('resize', resize);
 document.fonts.load('80px GameCube').then(draw, () => {});
 resize();
 
-const systems = [['MAME', 'mame'], ['NES', 'nes', '.nes'], ['SNES', 'snes', '.sfc,.smc'], ['N64', 'n64', '.n64,.z64,.v64'], ['GAMECUBE', 'gc', '.iso,.gcm,.rvz,.ciso,.gcz,.nkit.iso'], ['GAMEBOY', 'gb', '.gb,.gbc'],
+const systems = [['MAME', 'mame'], ['NES', 'nes', '.nes'], ['SNES', 'snes', '.sfc,.smc'], ['N64', 'n64', '.n64,.z64,.v64'], ['GAMECUBE', 'gc', '.iso,.gcm,.rvz,.ciso,.gcz,.wbfs'], ['GAMEBOY', 'gb', '.gb,.gbc'],
   ['GAMEBOY ADVANCE', 'gba', '.gba'], ['GENESIS', 'segaMD', '.md,.gen,.smd,.bin'], ['DREAMCAST'], ['SWITCH', , , 'Coming 2027']], menuAt = 9.24, ejsData = 'https://cdn.emulatorjs.org/4.2.3/data/';
 const biosNames = /^(neogeo|pgm|cpzn1|cpzn2|decocass|skns|stvbios|konamigx|playch10|megaplay|nmk004)\.(zip|7z)$/i, $ = id => document.getElementById(id);
 const row = $('row'), label = $('label'), title = $('title'), romInput = $('rom'), emu = $('emu'), arrows = [...document.querySelectorAll('.arrow')];
@@ -189,7 +189,14 @@ addEventListener('drop', async e => {
 async function load(picked) {
   const core = uploadCore, files = picked.filter(p => !p.file.name.startsWith('.'));
   if (!files.length) return;
-  if (core === 'gc') return run({ core, game: files[0].file });
+  if (core === 'gc') {
+    const pick = files.find(p => /\.(iso|gcm|rvz|ciso|gcz|wbfs)$/i.test(p.file.name)) || files.find(p => /\.zip$/i.test(p.file.name));
+    if (!pick) return note('No disc found');
+    if (!/\.zip$/i.test(pick.file.name)) return run({ core, game: pick.file });
+    note('Unzipping...');
+    const game = await unzipDisc(pick.file).catch(() => null);
+    return game ? run({ core, game }) : note('No disc in zip');
+  }
   if (core !== 'mame') return run({ core, game: files[0].file });
   const sets = await mameSets(files), bios = sets.find(f => biosNames.test(f.name)), found = sets.filter(f => f !== bios);
   if (!found.length) return note('No ROMs found');
@@ -206,6 +213,21 @@ async function mameSets(files) {
   }
   for (const [folder, parts] of loose) out.push(new File([await storedZip(parts)], (folder || guessName(parts.map(f => f.name))) + '.zip'));
   return out;
+}
+async function unzipDisc(zip) {
+  const tail = new DataView(await zip.slice(Math.max(0, zip.size - 65558)).arrayBuffer());
+  let end = tail.byteLength - 22;
+  while (end >= 0 && tail.getUint32(end, true) !== 0x06054b50) end--;
+  const dir = new DataView(await zip.slice(tail.getUint32(end + 16, true), tail.getUint32(end + 16, true) + tail.getUint32(end + 12, true)).arrayBuffer());
+  for (let at = 0; at < dir.byteLength; at += 46 + dir.getUint16(at + 28, true) + dir.getUint16(at + 30, true) + dir.getUint16(at + 32, true)) {
+    const name = new TextDecoder().decode(new Uint8Array(dir.buffer, at + 46, dir.getUint16(at + 28, true)));
+    if (!/\.(iso|gcm|rvz|ciso|gcz|wbfs)$/i.test(name)) continue;
+    const method = dir.getUint16(at + 10, true), size = dir.getUint32(at + 20, true), offset = dir.getUint32(at + 42, true);
+    const local = new DataView(await zip.slice(offset, offset + 30).arrayBuffer()), start = offset + 30 + local.getUint16(26, true) + local.getUint16(28, true);
+    const data = zip.slice(start, start + size);
+    return new File([method ? await new Response(data.stream().pipeThrough(new DecompressionStream('deflate-raw'))).blob() : data], name.split('/').pop());
+  }
+  throw new Error('no disc');
 }
 const crcTable = [...Array(256)].map((_, n) => { for (let k = 0; k < 8; k++) n = n & 1 ? 0xedb88320 ^ (n >>> 1) : n >>> 1; return n >>> 0; });
 const crc32 = data => { let c = -1; for (const b of data) c = crcTable[(c ^ b) & 255] ^ (c >>> 8); return (c ^ -1) >>> 0; };
