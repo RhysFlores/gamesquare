@@ -115,7 +115,7 @@ document.fonts.load('80px GameCube').then(draw, () => {});
 resize();
 
 const systems = [['MAME', 'mame'], ['NES', 'nes', '.nes'], ['SNES', 'snes', '.sfc,.smc'], ['N64', 'n64', '.n64,.z64,.v64'], ['GAMECUBE', 'gc', '.iso,.gcm,.rvz,.ciso,.gcz,.wbfs'], ['GAMEBOY', 'gb', '.gb,.gbc'],
-  ['GAMEBOY ADVANCE', 'gba', '.gba'], ['GENESIS', 'segaMD', '.md,.gen,.smd,.bin'], ['DREAMCAST'], ['SWITCH', , , 'Coming 2027']], menuAt = 9.24, ejsData = 'https://cdn.emulatorjs.org/4.2.3/data/';
+  ['GAMEBOY ADVANCE', 'gba', '.gba'], ['GENESIS', 'segaMD', '.md,.gen,.smd,.bin'], ['DREAMCAST', 'flycast', '.cdi,.gdi,.chd,.cue,.bin,.raw,.iso,.elf'], ['SWITCH', , , 'Coming 2027']], menuAt = 9.24, ejsData = 'https://cdn.emulatorjs.org/4.2.3/data/';
 const biosNames = /^(neogeo|pgm|cpzn1|cpzn2|decocass|skns|stvbios|konamigx|playch10|megaplay|nmk004)\.(zip|7z)$/i, $ = id => document.getElementById(id);
 const row = $('row'), label = $('label'), title = $('title'), romInput = $('rom'), emu = $('emu'), arrows = [...document.querySelectorAll('.arrow')];
 let pick = 0, screen = '', face = -1, items = systems.map(s => s[0]), level = null, systemPick = 0, uploadCore, noteTimer;
@@ -190,12 +190,22 @@ async function load(picked) {
   const core = uploadCore, files = picked.filter(p => !p.file.name.startsWith('.'));
   if (!files.length) return;
   if (core === 'gc') {
-    const pick = files.find(p => /\.(iso|gcm|rvz|ciso|gcz|wbfs)$/i.test(p.file.name)) || files.find(p => /\.zip$/i.test(p.file.name));
+    const pick = files.find(p => gcDisc.test(p.file.name)) || files.find(p => /\.zip$/i.test(p.file.name));
     if (!pick) return note('No disc found');
     if (!/\.zip$/i.test(pick.file.name)) return run({ core, game: pick.file });
     note('Unzipping...');
-    const game = await unzipDisc(pick.file).catch(() => null);
+    const [game] = await unzip(pick.file, gcDisc).catch(() => []);
     return game ? run({ core, game }) : note('No disc in zip');
+  }
+  if (core === 'flycast') {
+    let all = files.map(p => p.file);
+    if (all.some(f => /\.zip$/i.test(f.name))) { note('Unzipping...'); all = (await Promise.all(all.map(f => /\.zip$/i.test(f.name) ? unzip(f, /\.(cdi|gdi|chd|cue|bin|raw|iso|elf)$/i).catch(() => []) : [f]))).flat(); }
+    const bios = all.find(dcBios), discs = all.filter(f => f !== bios && dcFile.test(f.name));
+    if (bios) biosStore('readwrite', bios);
+    const game = discs.find(f => /\.(gdi|cue)$/i.test(f.name)) || discs.find(f => /\.(cdi|chd|elf)$/i.test(f.name)) || discs[0];
+    if (!game && all.some(f => /\.7z$/i.test(f.name))) return run({ core, game: all.find(f => /\.7z$/i.test(f.name)), tracks: [], dcBios: bios || await biosStore('readonly') || null });
+    if (!game) return bios ? note('BIOS saved') : note('No disc found');
+    return run({ core, game, tracks: discs.filter(f => f !== game), dcBios: bios || await biosStore('readonly') || null });
   }
   if (core !== 'mame') return run({ core, game: files[0].file });
   const sets = await mameSets(files), bios = sets.find(f => biosNames.test(f.name)), found = sets.filter(f => f !== bios);
@@ -214,21 +224,23 @@ async function mameSets(files) {
   for (const [folder, parts] of loose) out.push(new File([await storedZip(parts)], (folder || guessName(parts.map(f => f.name))) + '.zip'));
   return out;
 }
-async function unzipDisc(zip) {
-  const tail = new DataView(await zip.slice(Math.max(0, zip.size - 65558)).arrayBuffer());
+async function unzip(zip, wanted) {
+  const tail = new DataView(await zip.slice(Math.max(0, zip.size - 65558)).arrayBuffer()), out = [];
   let end = tail.byteLength - 22;
   while (end >= 0 && tail.getUint32(end, true) !== 0x06054b50) end--;
   const dir = new DataView(await zip.slice(tail.getUint32(end + 16, true), tail.getUint32(end + 16, true) + tail.getUint32(end + 12, true)).arrayBuffer());
   for (let at = 0; at < dir.byteLength; at += 46 + dir.getUint16(at + 28, true) + dir.getUint16(at + 30, true) + dir.getUint16(at + 32, true)) {
     const name = new TextDecoder().decode(new Uint8Array(dir.buffer, at + 46, dir.getUint16(at + 28, true)));
-    if (!/\.(iso|gcm|rvz|ciso|gcz|wbfs)$/i.test(name)) continue;
+    if (!wanted.test(name)) continue;
     const method = dir.getUint16(at + 10, true), size = dir.getUint32(at + 20, true), offset = dir.getUint32(at + 42, true);
     const local = new DataView(await zip.slice(offset, offset + 30).arrayBuffer()), start = offset + 30 + local.getUint16(26, true) + local.getUint16(28, true);
     const data = zip.slice(start, start + size);
-    return new File([method ? await new Response(data.stream().pipeThrough(new DecompressionStream('deflate-raw'))).blob() : data], name.split('/').pop());
+    out.push(new File([method ? await new Response(data.stream().pipeThrough(new DecompressionStream('deflate-raw'))).blob() : data], name.split('/').pop()));
   }
-  throw new Error('no disc');
+  return out;
 }
+const gcDisc = /\.(iso|gcm|rvz|ciso|gcz|wbfs)$/i, dcFile = /\.(cdi|gdi|chd|cue|bin|raw|iso|elf)$/i, dcBios = f => /^dc_boot\.bin$|bios.*\.bin$/i.test(f.name) && f.size === 2097152;
+const biosStore = (mode, value) => new Promise(done => { try { const req = indexedDB.open('gamesquare', 1); req.onupgradeneeded = () => req.result.createObjectStore('files'); req.onsuccess = () => { const tx = req.result.transaction('files', mode), q = mode === 'readonly' ? tx.objectStore('files').get('dcBios') : tx.objectStore('files').put(value, 'dcBios'); q.onsuccess = () => done(q.result); q.onerror = () => done(null); }; req.onerror = () => done(null); } catch { done(null); } });
 const crcTable = [...Array(256)].map((_, n) => { for (let k = 0; k < 8; k++) n = n & 1 ? 0xedb88320 ^ (n >>> 1) : n >>> 1; return n >>> 0; });
 const crc32 = data => { let c = -1; for (const b of data) c = crcTable[(c ^ b) & 255] ^ (c >>> 8); return (c ^ -1) >>> 0; };
 async function storedZip(files) {
@@ -255,7 +267,23 @@ addEventListener('keydown', e => { const msg = { Escape: 'gamesquare-exit', c: '
 addEventListener('message', ({ data }) => {
   Object.assign(window, { EJS_player: '#game', EJS_core: data.core, EJS_gameUrl: data.game, EJS_gameName: data.game.name.replace(/\\.[^.]+$/, ''), EJS_pathtodata: '${ejsData}',
     EJS_startOnLoaded: true, EJS_disableDatabases: true, EJS_color: '#ff9a03', EJS_backgroundColor: '#000', EJS_onGameStart: () => parent.postMessage({ gs: 'start' }, '*') },
-    data.parent ? { EJS_gameParentUrl: data.parent } : {}, data.bios ? { EJS_biosUrl: data.bios } : {});
+    data.parent ? { EJS_gameParentUrl: data.parent } : {}, data.bios ? { EJS_biosUrl: data.bios } : {},
+    data.core === 'flycast' ? { EJS_disableCue: true, EJS_defaultOptions: { webgl2Enabled: 'enabled' }, EJS_paths: Object.fromEntries(['flycast-wasm.data', 'flycast-legacy-wasm.data'].map(n => [n, data.flycastCore])) } : {});
+  if (data.core === 'flycast') Promise.all([data.dcBios, ...data.tracks].filter(Boolean).map(async f => [f.name, new Uint8Array(await f.arrayBuffer())])).then(([...files]) => {
+    const bios = data.dcBios ? files.shift()[1] : null, opts = Object.entries({ reicast_hle_bios: bios ? 'disabled' : 'enabled', reicast_threaded_rendering: 'disabled', reicast_internal_resolution: '640x480', reicast_alpha_sorting: 'per-strip (fast, least accurate)', reicast_enable_rttb: 'disabled' }).map(([k, v]) => k + ' = "' + v + '"').join('\\n') + '\\n';
+    const hook = setInterval(() => {
+      if (!window.EJS_emulator) return;
+      clearInterval(hook);
+      EJS_emulator.on('saveDatabaseLoaded', FS => {
+        const put = (path, bytes) => { path.split('/').slice(1, -1).reduce((a, b) => { a += '/' + b; try { FS.mkdir(a); } catch {} return a; }, ''); FS.writeFile(path, bytes); };
+        put('/home/web_user/retroarch/userdata/config/Flycast/Flycast.opt', opts);
+        if (bios) put('/system/dc/dc_boot.bin', bios);
+        files.forEach(([name, bytes]) => put('/' + name, bytes));
+        const cfg = '/home/web_user/.config/retroarch/retroarch.cfg';
+        put(cfg, FS.readFile(cfg, { encoding: 'utf8' }) + 'system_directory = "/system"\\n');
+      });
+    }, 20);
+  });
   document.body.append(Object.assign(document.createElement('script'), { src: '${ejsData}loader.js' }));
   const watch = setInterval(() => {
     const E = window.EJS_emulator;
@@ -290,7 +318,7 @@ function run(game) {
   setBar(0);
   loading.classList.add('on');
   const frame = Object.assign(document.createElement('iframe'), { allow: 'fullscreen *; gamepad *; autoplay *; cross-origin-isolated *' }, game.core === 'gc' ? { src: 'gc/index.html?jitwarmup=700&oc=1&queue=2' } : { srcdoc: emuPage });
-  frame.onload = () => { if (game.core !== 'gc') frame.contentWindow.postMessage(game, '*'); frame.focus(); };
+  frame.onload = () => { if (game.core !== 'gc') frame.contentWindow.postMessage({ ...game, flycastCore: new URL('emulators/flycast/flycast-wasm.data', location.href).href }, '*'); frame.focus(); };
   emu.replaceChildren(frame);
 }
 addEventListener('message', ({ data }) => {
