@@ -1259,6 +1259,9 @@ addEventListener("message", async (event) => {
   if (failed) host.stop?.();
   parent.postMessage(failed ? { gs: "text", failed: true, text: "Could not boot this disc" } : { gs: "start" }, "*");
 });
+addEventListener("message", ({ data }) => {
+  if (data?.gsKey) document.dispatchEvent(new KeyboardEvent(data.type, { code: data.gsKey, key: data.key, bubbles: true }));
+});
 parent.postMessage({ gs: "ready" }, "*");
 addEventListener("keydown", (event) => {
   if (event.key === "Escape" && parent !== window) parent.postMessage("gamesquare-exit", "*");

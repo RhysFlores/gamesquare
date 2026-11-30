@@ -289,7 +289,7 @@ function run(game) {
   info.textContent = '';
   setBar(0);
   loading.classList.add('on');
-  const frame = Object.assign(document.createElement('iframe'), { allow: 'fullscreen *; gamepad *; autoplay *; cross-origin-isolated *' }, game.core === 'gc' ? { src: 'gc/index.html' } : { srcdoc: emuPage });
+  const frame = Object.assign(document.createElement('iframe'), { allow: 'fullscreen *; gamepad *; autoplay *; cross-origin-isolated *' }, game.core === 'gc' ? { src: 'gc/index.html?jitwarmup=700&oc=1&queue=2' } : { srcdoc: emuPage });
   frame.onload = () => { if (game.core !== 'gc') frame.contentWindow.postMessage(game, '*'); frame.focus(); };
   emu.replaceChildren(frame);
 }
@@ -302,6 +302,11 @@ addEventListener('message', ({ data }) => {
   else if (data?.gs === 'text' && data.failed) { loadWord.textContent = 'ERROR'; info.textContent = `${data.text} · press Esc`; }
   else if (data?.gs === 'text') { info.textContent = `${data.text} · ${Math.round((performance.now() - startedAt) / 1000)}s`; const pct = data.text.match(/(\d+)%/); if (pct) setBar(+pct[1]); }
 });
+['keydown', 'keyup'].forEach(type => addEventListener(type, e => {
+  if (current?.core !== 'gc' || !emu.firstChild || e.repeat) return;
+  e.preventDefault();
+  emu.firstChild.contentWindow.postMessage({ gsKey: e.code, key: e.key, type }, '*');
+}));
 addEventListener('resize', () => show(0));
 document.fonts.load('80px Menu').then(() => show(0));
 
