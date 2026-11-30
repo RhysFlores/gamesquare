@@ -243,7 +243,7 @@ function run(game) {
   info.textContent = '';
   setBar(0);
   loading.classList.add('on');
-  const frame = Object.assign(document.createElement('iframe'), { allow: 'fullscreen; gamepad; autoplay', srcdoc: emuPage });
+  const frame = Object.assign(document.createElement('iframe'), { allow: 'fullscreen *; gamepad *; autoplay *', srcdoc: emuPage });
   frame.onload = () => { frame.contentWindow.postMessage(game, '*'); frame.focus(); };
   emu.replaceChildren(frame);
 }
