@@ -271,4 +271,6 @@ function play() {
     menuOn = true;
   })();
 }
-setTimeout(() => audio.play().then(play, () => ['pointerdown', 'keydown', 'touchstart'].forEach(e => addEventListener(e, () => audio.play().then(play), { once: true }))), delay);
+const begin = () => started || audio.play().then(play, () => {});
+['pointerdown', 'keydown', 'touchstart'].forEach(e => addEventListener(e, () => setTimeout(begin, Math.max(0, delay - performance.now())), { once: true }));
+setTimeout(begin, delay);
