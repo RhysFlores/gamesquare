@@ -123,7 +123,7 @@ arrows.forEach((a, side) => a.innerHTML = [1, 2, 3, 4, 3, 2, 1].map((w, y) => [.
 const heading = () => (level ? level.heading : 'Emulators');
 const open = sub => { if (!level) systemPick = pick; level = sub; setList(sub.labels); };
 const back = () => { const home = level?.home; clearInterval(level?.timer); level = null; setList(systems.map(s => s[0]), systemPick); if (home) toCube(); };
-const note = text => { title.textContent = text; clearTimeout(noteTimer); noteTimer = setTimeout(() => title.textContent = heading(), 2500); };
+const note = text => { title.textContent = text; clearTimeout(noteTimer); noteTimer = setTimeout(() => title.textContent = heading(), Math.max(2500, text.length * 70)); };
 const setList = (list, at = 0) => { items = list; pick = at; title.textContent = heading(); show(0); };
 function show(dir) {
   label.textContent = items[pick];
@@ -237,7 +237,12 @@ async function load(picked) {
     if (all.some(f => /\.zip$/i.test(f.name))) { note('Unzipping...'); all = (await Promise.all(all.map(f => /\.zip$/i.test(f.name) ? unzip(f, /\.(cdi|gdi|chd|cue|bin|raw|iso|elf)$/i).catch(() => []) : [f]))).flat(); }
     const bios = all.find(dcBios), discs = all.filter(f => f !== bios && dcFile.test(f.name));
     if (bios) biosStore('readwrite', bios);
-    const game = discs.find(f => /\.(gdi|cue)$/i.test(f.name)) || discs.find(f => /\.(cdi|chd|elf)$/i.test(f.name)) || discs[0];
+    let game = discs.find(f => /\.(gdi|cue)$/i.test(f.name)) || discs.find(f => /\.(cdi|chd|elf)$/i.test(f.name)) || discs[0];
+    if (game && /\.cue$/i.test(game.name)) {
+      const gdi = cueToGdi(await game.text(), game.name, discs);
+      if (gdi.missing) return note('Missing ' + gdi.missing + ' - select the .cue and all its .bin files');
+      if (gdi.file) game = gdi.file;
+    }
     if (!game && all.some(f => /\.7z$/i.test(f.name))) return run({ core, game: all.find(f => /\.7z$/i.test(f.name)), tracks: [], dcBios: bios || await biosStore('readonly') || null });
     if (!game) return bios ? note('BIOS saved') : note('No disc found');
     return run({ core, game, tracks: discs.filter(f => f !== game), dcBios: bios || await biosStore('readonly') || null });
@@ -273,6 +278,28 @@ async function unzip(zip, wanted) {
     out.push(new File([method ? await new Response(data.stream().pipeThrough(new DecompressionStream('deflate-raw'))).blob() : data], name.split('/').pop()));
   }
   return out;
+}
+// Flycast's .cue reader crashes in this WASM build, so Redump-style GD-ROM cue sheets are rewritten as an equivalent .gdi
+function cueToGdi(text, name, files) {
+  const find = ref => files.find(f => f.name === ref) || files.find(f => f.name.toLowerCase() === ref.split(/[\\/]/).pop().toLowerCase());
+  const tracks = [];
+  let lba = 0, hd = false, file = null, fileStart = 0, type = '', size = 2352;
+  for (const line of text.split(/\r?\n/)) {
+    const [word, ...rest] = line.trim().split(/\s+/), arg = line.trim().slice(word.length).trim();
+    if (word === 'REM' && rest[0] === 'HIGH-DENSITY') { if (file) lba = fileStart + Math.floor(file.size / size); file = null; lba = Math.max(lba, 45000); hd = true; }
+    else if (word === 'FILE') {
+      if (file) lba = fileStart + Math.floor(file.size / size);
+      const ref = arg.startsWith('"') ? arg.slice(1, arg.indexOf('"', 1)) : arg.split(/\s+/)[0];
+      file = find(ref);
+      if (!file) return { missing: ref };
+      fileStart = lba;
+    } else if (word === 'TRACK') { type = rest[1] || ''; size = /2048/.test(type) ? 2048 : /2336/.test(type) ? 2336 : 2352; }
+    else if (word === 'INDEX' && +rest[0] === 1 && file) {
+      const [m, sec, fr] = rest[1].split(':').map(Number), at = (m * 60 + sec) * 75 + fr;
+      tracks.push(`${tracks.length + 1} ${fileStart + at} ${type === 'AUDIO' ? 0 : 4} ${size} "${file.name}" ${at * size}`);
+    }
+  }
+  return hd && tracks.length >= 3 ? { file: new File([tracks.length + '\n' + tracks.join('\n') + '\n'], name.replace(/\.cue$/i, '.gdi')) } : {};
 }
 const gcDisc = /\.(iso|gcm|rvz|ciso|gcz|wbfs)$/i, dcFile = /\.(cdi|gdi|chd|cue|bin|raw|iso|elf)$/i, dcBios = f => /^dc_boot\.bin$|bios.*\.bin$/i.test(f.name) && f.size === 2097152;
 const biosStore = (mode, value) => new Promise(done => { try { const req = indexedDB.open('gamesquare', 1); req.onupgradeneeded = () => req.result.createObjectStore('files'); req.onsuccess = () => { const tx = req.result.transaction('files', mode), q = mode === 'readonly' ? tx.objectStore('files').get('dcBios') : tx.objectStore('files').put(value, 'dcBios'); q.onsuccess = () => done(q.result); q.onerror = () => done(null); }; req.onerror = () => done(null); } catch { done(null); } });
@@ -310,10 +337,10 @@ addEventListener('message', ({ data }) => {
       if (!window.EJS_emulator) return;
       clearInterval(hook);
       EJS_emulator.on('saveDatabaseLoaded', FS => {
-        const put = (path, bytes) => { path.split('/').slice(1, -1).reduce((a, b) => { a += '/' + b; try { FS.mkdir(a); } catch {} return a; }, ''); FS.writeFile(path, bytes); };
+        const put = (path, bytes, own) => { path.split('/').slice(1, -1).reduce((a, b) => { a += '/' + b; try { FS.mkdir(a); } catch {} return a; }, ''); FS.writeFile(path, bytes, { canOwn: !!own }); };
         put('/home/web_user/retroarch/userdata/config/Flycast/Flycast.opt', opts);
         if (bios) put('/system/dc/dc_boot.bin', bios);
-        files.forEach(([name, bytes]) => put('/' + name, bytes));
+        files.forEach(([name, bytes]) => put('/' + name, bytes, true));
         const cfg = '/home/web_user/.config/retroarch/retroarch.cfg';
         put(cfg, FS.readFile(cfg, { encoding: 'utf8' }) + 'system_directory = "/system"\\n');
       });
