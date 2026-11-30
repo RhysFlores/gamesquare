@@ -1,0 +1,12 @@
+{
+  "name": "Gamesquare",
+  "short_name": "Gamesquare",
+  "description": "A GameCube-style home menu with emulators for MAME, NES, SNES, N64, GameCube, Game Boy, GBA, Genesis and Dreamcast.",
+  "start_url": ".",
+  "scope": ".",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#000000",
+  "theme_color": "#000000",
+  "icons": [{ "src": "assets/favicon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+}

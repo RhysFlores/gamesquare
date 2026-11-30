@@ -118,7 +118,7 @@ const systems = [['MAME', 'mame'], ['NES', 'nes', '.nes'], ['SNES', 'snes', '.sf
   ['GAMEBOY ADVANCE', 'gba', '.gba'], ['GENESIS', 'segaMD', '.md,.gen,.smd,.bin'], ['DREAMCAST', 'flycast', '.cdi,.gdi,.chd,.cue,.bin,.raw,.iso,.elf'], ['SWITCH', , , 'Coming 2027']], menuAt = 9.24, ejsData = 'https://cdn.emulatorjs.org/4.2.3/data/';
 const biosNames = /^(neogeo|pgm|cpzn1|cpzn2|decocass|skns|stvbios|konamigx|playch10|megaplay|nmk004)\.(zip|7z)$/i, $ = id => document.getElementById(id);
 const row = $('row'), label = $('label'), title = $('title'), romInput = $('rom'), emu = $('emu'), arrows = [...document.querySelectorAll('.arrow')];
-let pick = 0, screen = '', face = -1, items = systems.map(s => s[0]), level = null, systemPick = 0, uploadCore, noteTimer;
+let pick = Math.max(0, (() => { try { return systems.findIndex(x => x[0] === localStorage.getItem('gamesquare-system')); } catch { return 0; } })()), screen = '', face = -1, items = systems.map(s => s[0]), level = null, systemPick = 0, uploadCore, noteTimer;
 arrows.forEach((a, side) => a.innerHTML = [1, 2, 3, 4, 3, 2, 1].map((w, y) => [...Array(w)].map((_, i) => `<rect x="${(side ? i : 3 - i) + 0.03}" y="${y + 0.03}" width=".94" height=".94"/>`).join('')).join(''));
 const heading = () => (level ? level.heading : 'Emulators');
 const open = sub => { if (!level) systemPick = pick; level = sub; setList(sub.labels); };
@@ -155,21 +155,22 @@ addEventListener('keydown', e => {
     const dir = { ArrowUp: 0, ArrowRight: 1, ArrowDown: 2, ArrowLeft: 3 }[e.key];
     if (dir !== undefined) turn(dir);
     else if (e.key === 'Enter') enterFace();
-    else if (e.key === 'Escape' && face >= 0) turn((face + 2) % 4);
+    else if ((e.key === 'Escape' || e.key === 'Backspace') && face >= 0) turn((face + 2) % 4);
     else return;
     return e.preventDefault();
   }
   if (screen !== 'menu' || emu.firstChild) return;
   const dir = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
-  if (dir) { pick = (pick + dir + items.length) % items.length; show(dir); }
+  if (dir) { pick = (pick + dir + items.length) % items.length; show(dir); if (!level) try { localStorage.setItem('gamesquare-system', items[pick]); } catch {} }
   else if (e.key === 'Enter') level ? level.enter(pick) : choose();
-  else if (e.key === 'Escape') level ? back() : toCube();
+  else if (e.key === 'Escape' || e.key === 'Backspace') level ? back() : toCube();
   else return;
   e.preventDefault();
 });
 function choose() {
   const [name, core, accept, soon] = systems[pick];
   if (!core) return note(soon || `No ${name} emulator yet`);
+  if (core === 'gc' && !(navigator.gpu && crossOriginIsolated)) return note('GameCube needs desktop Chrome');
   uploadCore = core;
   romInput.accept = core === 'mame' ? '' : accept + ',.zip,.7z';
   romInput.value = '';
@@ -177,12 +178,13 @@ function choose() {
 }
 romInput.addEventListener('change', () => load([...romInput.files].map(file => ({ file, folder: '' }))));
 addEventListener('dragover', e => e.preventDefault());
+const readAll = async reader => { const all = []; for (let batch; (batch = await new Promise((ok, fail) => reader.readEntries(ok, fail))).length;) all.push(...batch); return all; };
 addEventListener('drop', async e => {
   e.preventDefault();
   const core = systems[level ? systemPick : pick][1];
   if (screen !== 'menu' || emu.firstChild || !core) return;
   const walk = async (entry, folder) => entry.isFile ? [{ file: await new Promise(r => entry.file(r)), folder }]
-    : (await new Promise(r => entry.createReader().readEntries(r))).reduce(async (all, child) => [...await all, ...await walk(child, entry.name)], []);
+    : (await readAll(entry.createReader())).reduce(async (all, child) => [...await all, ...await walk(child, entry.name)], []);
   uploadCore = core;
   load((await Promise.all([...e.dataTransfer.items].map(i => walk(i.webkitGetAsEntry(), '')))).flat());
 });
@@ -194,8 +196,8 @@ async function load(picked) {
     if (!pick) return note('No disc found');
     if (!/\.zip$/i.test(pick.file.name)) return run({ core, game: pick.file });
     note('Unzipping...');
-    const [game] = await unzip(pick.file, gcDisc).catch(() => []);
-    return game ? run({ core, game }) : note('No disc in zip');
+    const [game] = await unzip(pick.file, gcDisc).catch(() => [null]);
+    return game ? run({ core, game }) : note(game === null ? 'Could not unzip (disk full?)' : 'No disc in zip');
   }
   if (core === 'flycast') {
     let all = files.map(p => p.file);
@@ -294,6 +296,7 @@ addEventListener('message', ({ data }) => {
   }, 150);
 }, { once: true });
 </script>`;
+let gcQuery = 'jitwarmup=700&oc=1&queue=2';
 const loading = $('loading'), bar = $('bar'), info = $('info'), loadWord = $('loadWord'), loadName = $('loadName');
 bar.innerHTML = '<i></i>'.repeat(12);
 const setBar = pct => [...bar.children].forEach((c, i) => c.classList.toggle('lit', i < Math.round(pct * 0.12)));
@@ -317,7 +320,7 @@ function run(game) {
   info.textContent = '';
   setBar(0);
   loading.classList.add('on');
-  const frame = Object.assign(document.createElement('iframe'), { allow: 'fullscreen *; gamepad *; autoplay *; cross-origin-isolated *' }, game.core === 'gc' ? { src: 'gc/index.html?jitwarmup=700&oc=1&queue=2' } : { srcdoc: emuPage });
+  const frame = Object.assign(document.createElement('iframe'), { allow: 'fullscreen *; gamepad *; autoplay *; cross-origin-isolated *' }, game.core === 'gc' ? { src: 'gc/index.html?' + gcQuery } : { srcdoc: emuPage });
   frame.onload = () => { if (game.core !== 'gc') frame.contentWindow.postMessage({ ...game, flycastCore: new URL('emulators/flycast/flycast-wasm.data', location.href).href }, '*'); frame.focus(); };
   emu.replaceChildren(frame);
 }
@@ -335,6 +338,22 @@ addEventListener('message', ({ data }) => {
   e.preventDefault();
   emu.firstChild.contentWindow.postMessage({ gsKey: e.code, key: e.key, type }, '*');
 }));
+const padKeys = [[12, 'ArrowUp'], [13, 'ArrowDown'], [14, 'ArrowLeft'], [15, 'ArrowRight'], [0, 'Enter'], [9, 'Enter'], [1, 'Escape']], padHeld = {};
+(function pollPads() {
+  requestAnimationFrame(pollPads);
+  if (!screen || emu.firstChild || !navigator.getGamepads) return;
+  const pad = [...navigator.getGamepads()].find(Boolean);
+  if (!pad) return;
+  const [x = 0, y = 0] = pad.axes, now = performance.now();
+  const down = { ArrowUp: y < -0.6, ArrowDown: y > 0.6, ArrowLeft: x < -0.6, ArrowRight: x > 0.6, Enter: false, Escape: false };
+  padKeys.forEach(([i, key]) => { if (pad.buttons[i]?.pressed) down[key] = true; });
+  for (const key in down) {
+    if (!down[key]) { delete padHeld[key]; continue; }
+    if (padHeld[key] && now < padHeld[key]) continue;
+    padHeld[key] = now + (padHeld[key] ? 160 : 400) * (key.startsWith('Arrow') ? 1 : 1e9);
+    dispatchEvent(new KeyboardEvent('keydown', { key }));
+  }
+})();
 addEventListener('resize', () => show(0));
 document.fonts.load('80px Menu').then(() => show(0));
 
