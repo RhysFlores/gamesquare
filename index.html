@@ -16,11 +16,12 @@
 <body>
 <canvas id="overlay"></canvas>
 <div id="home"><div id="stage"><div id="cube"><div class="face front"><b class="top">Game Play</b><b class="right">Calendar</b><b class="bottom">Memory Card</b><b class="left">Options</b></div><div class="face back"></div><div class="face top"><b>Game Play</b></div><div class="face right"><b>Calendar</b></div><div class="face bottom"><b>Memory Card</b></div><div class="face left"><b>Options</b></div></div></div><div id="hint"><i></i>··· Menu Selection</div></div>
-<div id="menu" class="grid"><div id="row"><div id="title" class="small" role="status" aria-live="polite">Emulators</div><svg class="arrow" viewBox="0 0 4 7"></svg><span id="label" aria-live="polite"></span><svg class="arrow" viewBox="0 0 4 7"></svg></div></div>
+<div id="menu" class="grid"><div id="row"><div id="title" class="small" role="status" aria-live="polite">Emulators</div><svg class="arrow" viewBox="0 0 4 7"></svg><span id="label" aria-live="polite"></span><svg class="arrow" viewBox="0 0 4 7"></svg></div><div id="menuHint" class="small"><span><b>A</b>Select</span><span><b>B</b>Back</span></div></div>
 <input type="file" id="rom" multiple hidden>
 <div id="emu"></div>
 <div id="loading" class="grid"><div><div id="loadName" class="small"></div><div id="loadWord">LOADING</div><div id="bar"></div><div id="info" class="small"></div></div></div>
 <div id="toast" role="status" aria-live="polite"></div>
+<div id="keys" class="small"></div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script src="script.js"></script>
 </body>

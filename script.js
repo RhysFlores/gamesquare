@@ -122,7 +122,7 @@ let pick = Math.max(0, (() => { try { return systems.findIndex(x => x[0] === loc
 arrows.forEach((a, side) => a.innerHTML = [1, 2, 3, 4, 3, 2, 1].map((w, y) => [...Array(w)].map((_, i) => `<rect x="${(side ? i : 3 - i) + 0.03}" y="${y + 0.03}" width=".94" height=".94"/>`).join('')).join(''));
 const heading = () => (level ? level.heading : 'Emulators');
 const open = sub => { if (!level) systemPick = pick; level = sub; setList(sub.labels); };
-const back = () => { level = null; setList(systems.map(s => s[0]), systemPick); };
+const back = () => { const home = level?.home; clearInterval(level?.timer); level = null; setList(systems.map(s => s[0]), systemPick); if (home) toCube(); };
 const note = text => { title.textContent = text; clearTimeout(noteTimer); noteTimer = setTimeout(() => title.textContent = heading(), 2500); };
 const setList = (list, at = 0) => { items = list; pick = at; title.textContent = heading(); show(0); };
 function show(dir) {
@@ -138,13 +138,46 @@ function turn(dir) {
   face = face < 0 || dir !== (face + 2) % 4 ? dir : -1;
   homeCube.style.transform = face < 0 ? '' : faceTurns[face];
 }
-function enterFace() {
+async function enterFace() {
   if (face < 0) return;
-  if (face) return toast(`${faceNames[face].toUpperCase()} COMING SOON`);
   screen = '';
+  const panel = face ? await panels[face]() : null;
   homeCube.animate([{ scale: 1, opacity: 1 }, { scale: 2.4, opacity: 0 }], { duration: 400, easing: 'ease-in' });
-  setTimeout(() => { document.body.classList.replace('cube', 'menu'); screen = 'menu'; }, 300);
+  setTimeout(() => { if (panel) open(panel); document.body.classList.replace('cube', 'menu'); screen = 'menu'; }, 300);
 }
+const pref = (key, fallback) => { try { const v = localStorage.getItem('gamesquare-' + key); return v === null ? fallback : v === '1'; } catch { return fallback; } };
+const setPref = (key, on) => { try { localStorage.setItem('gamesquare-' + key, on ? '1' : '0'); } catch {} };
+const relabel = () => { items = level.make(); pick = Math.min(pick, items.length - 1); title.textContent = heading(); show(0); };
+const onOff = on => (on ? 'ON' : 'OFF');
+const cacheSize = async () => { let bytes = 0; try { for (const r of await (await caches.open('gamesquare-v1')).matchAll()) bytes += (await r.clone().blob()).size; } catch {} return bytes; };
+const panels = {
+  1: async () => {
+    const make = () => { const d = new Date(); return [d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }).toUpperCase(), d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }).toUpperCase(), String(d.getFullYear())]; };
+    const panel = { heading: new Date().toLocaleDateString('en-US', { weekday: 'long' }), home: true, make, labels: make(), enter: () => {} };
+    panel.timer = setInterval(() => { if (level === panel) { const now = make(); if (now[pick] !== items[pick]) { items = now; show(0); } } }, 1000);
+    return panel;
+  },
+  2: async () => {
+    let bios = !!(await biosStore('readonly')), cache = await cacheSize(), armed = -1;
+    const make = () => [bios ? 'DC BIOS SAVED' : 'NO DC BIOS', cache ? 'CACHE ' + Math.max(1, Math.round(cache / 1048576)) + ' MB' : 'CACHE EMPTY'];
+    return { heading: 'Memory Card', home: true, make, labels: make(), enter: async i => {
+      if (!(i ? cache : bios)) return note(i ? 'Nothing cached' : 'Upload a BIOS from Dreamcast');
+      if (armed !== i) { armed = i; return note('Press again to delete'); }
+      armed = -1;
+      if (i) { await caches.delete('gamesquare-v1').catch(() => {}); cache = 0; } else { await biosStore('readwrite', null); bios = false; }
+      relabel(); note('Deleted');
+    } };
+  },
+  3: async () => {
+    const opts = [['crt', 'CRT FILTER', false], ['fps', 'SHOW FPS', false], ['keys', 'CONTROLS HELP', true]];
+    const make = () => opts.map(([key, name, def]) => name + ' ' + onOff(key === 'crt' ? crt : pref(key, def)));
+    return { heading: 'Options', home: true, make, labels: make(), enter: i => {
+      const [key, , def] = opts[i];
+      if (key === 'crt') { crt = !crt; setPref('crt', crt); } else setPref(key, !pref(key, def));
+      relabel();
+    } };
+  }
+};
 function toCube() {
   screen = '';
   document.body.classList.replace('menu', 'cube');
@@ -311,6 +344,20 @@ function toggleCrt() {
   shade();
   toast(crt ? 'CRT ON' : 'CRT OFF');
 }
+const keyHelp = {
+  gc: 'WASD STICK · X A · Z B · V X · B Y · ENTER START · Q E L R · C Z · IJKL C-STICK',
+  flycast: 'ARROWS MOVE · Z A · X B · A X · S Y · ENTER START · Q E TRIGGERS',
+  mame: 'ARROWS MOVE · Z X A S BUTTONS · V COIN · ENTER START'
+};
+function started2() {
+  try { if (pref('fps', false)) emu.firstChild.contentWindow.EJS_emulator?.changeSettingOption('fps', 'show'); } catch {}
+  if (!pref('keys', true)) return;
+  const keys = $('keys');
+  keys.textContent = (keyHelp[current.core] || 'ARROWS MOVE · Z A · X B · A X · S Y · ENTER START · V SELECT · Q E L R') + (current.core === 'gc' ? '' : ' · C CRT') + ' · ESC EXIT';
+  keys.classList.add('on');
+  clearTimeout(keys.timer);
+  keys.timer = setTimeout(() => keys.classList.remove('on'), 6000);
+}
 let startedAt = 0;
 function run(game) {
   current = game;
@@ -325,10 +372,10 @@ function run(game) {
   emu.replaceChildren(frame);
 }
 addEventListener('message', ({ data }) => {
-  if (data === 'gamesquare-exit') { emu.replaceChildren(); loading.classList.remove('on'); focus(); }
+  if (data === 'gamesquare-exit') { emu.replaceChildren(); loading.classList.remove('on'); $('keys').classList.remove('on'); focus(); }
   else if (data === 'gamesquare-crt' && !loading.classList.contains('on')) toggleCrt();
   else if (data?.gs === 'ready' && current?.core === 'gc') { emu.firstChild.contentWindow.postMessage({ gsFile: current.game }, '*'); emu.firstChild.focus(); }
-  else if (data?.gs === 'start') { loading.classList.remove('on'); shade(); }
+  else if (data?.gs === 'start') { loading.classList.remove('on'); shade(); started2(); }
   else if (data?.gs === 'text' && data.failed && fallback[current.core]) run({ ...current, core: fallback[current.core] });
   else if (data?.gs === 'text' && data.failed) { loadWord.textContent = 'ERROR'; info.textContent = `${data.text} · press Esc`; }
   else if (data?.gs === 'text') { info.textContent = `${data.text} · ${Math.round((performance.now() - startedAt) / 1000)}s`; const pct = data.text.match(/(\d+)%/); if (pct) setBar(+pct[1]); }

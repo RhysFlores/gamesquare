@@ -47,3 +47,8 @@ body.menu #menu { opacity: 1; transition-delay: .4s; }
 #info { font-size: 2.6vh; opacity: .8; }
 #toast { position: fixed; top: 4vh; left: 0; right: 0; z-index: 12; font: 6vh/1 Menu; color: #ff9a03; text-align: center; text-shadow: 0 0 1vh #000; opacity: 0; transition: opacity .25s; pointer-events: none; }
 #toast.on { opacity: 1; }
+#menuHint { position: absolute; left: 0; right: 0; bottom: 6vh; display: flex; justify-content: center; gap: 3.5vh; font-size: 2.6vh; }
+#menuHint span { display: flex; align-items: center; gap: .55em; }
+#menuHint b { display: grid; place-items: center; width: 1.45em; height: 1.45em; border-radius: 50%; border: .12em solid currentColor; font-size: .8em; }
+#keys { position: fixed; left: 50%; bottom: 4vh; z-index: 12; translate: -50% 0; max-width: 92vw; padding: 1.1vh 2.2vh; border-radius: 1vh; background: rgba(0, 0, 0, .85); color: #ff9a03; font-size: 2.8vh; border: 1px solid rgba(255, 154, 3, .35); letter-spacing: .02em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; opacity: 0; transition: opacity .4s; pointer-events: none; }
+#keys.on { opacity: 1; }
